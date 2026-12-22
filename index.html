@@ -1,0 +1,164 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Horas de rampa</title>
+<meta name="claude:search" content="Control de horas a partir de cuadrantes en PDF. Se sube el cuadrante mensual y muestra horas por trabajador al mes y al año, con buscador de nombres, detalle diario y exportación a CSV.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14233b;--mute:#5a6779;--line:#d5dce5;--blue:#1d4e89;--hi:#f7d716;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1826;--card:#18243a;--ink:#e8eef7;--mute:#9cabc1;--line:#2b3a54;--blue:#7fb2f0;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1826;--card:#18243a;--ink:#e8eef7;--mute:#9cabc1;--line:#2b3a54;--blue:#7fb2f0;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}h1{margin:0 0 12px;border-left:8px solid var(--hi);padding-left:10px;font-size:1.6rem}
+button,select,input,label.b{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
+label.b,.go{background:var(--hi);color:#14233b;border-color:var(--hi);font-weight:700;cursor:pointer;display:inline-block}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}#q{flex:1 1 100%}select{max-width:100%}
+.box{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px;margin:10px 0}
+.row{display:grid;grid-template-columns:1fr 72px 72px;gap:8px;width:100%;text-align:right;border:0;border-bottom:1px solid var(--line);border-radius:0;font-variant-numeric:tabular-nums}
+.row span:first-child{text-align:left}.head{color:var(--mute);padding:6px 12px;font-size:.85rem}
+.det{background:var(--card);padding:12px;border-bottom:3px solid var(--blue)}
+.m{display:grid;grid-template-columns:40px 1fr 64px;gap:8px;align-items:center}.m i{height:10px;background:var(--blue);display:block}
+.d{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:3px 0;font-size:.9rem}.mute{color:var(--mute)}
+</style></head><body><main>
+<h1>Horas de rampa</h1>
+<label class="b">Subir cuadrantes PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
+<p id="msg" class="mute" role="status">Cargando…</p><div id="prev"></div>
+<div class="bar"><input id="q" type="search" placeholder="Buscar nombre o apellido" aria-label="Buscar"><select id="mes" aria-label="Mes"></select><select id="ord" aria-label="Orden"><option value="n">Por nombre</option><option value="h">Más horas</option><option value="a">Solo con avisos</option></select><button id="csv">Exportar Excel (CSV)</button><button id="del">Borrar mes</button></div>
+<div class="row head"><span id="count">Trabajador</span><span>Mes</span><span>Año</span></div><div id="list"></div>
+<details class="box"><summary>Marcar jornadas completas</summary><p class="mute">Pega los nombres, uno por línea (vale "Apellido, Nombre" o solo apellidos). El resto queda como jornada parcial.</p><textarea id="fl" rows="6" style="width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px"></textarea><div class="bar"><button id="fb" class="go">Marcar</button></div><p id="fm" class="mute" role="status"></p></details>
+<div class="bar"><button id="bk">Copia de seguridad</button><label class="b">Restaurar copia<input id="rs" type="file" accept="application/json" hidden></label></div>
+<p class="mute">Son horas programadas en el cuadrante (orientativo), sin descontar descansos. Según el convenio de Azul Handling: 1.712 h anuales a jornada completa, nocturnas de 22:00 a 06:00 y madrugue si se entra entre las 02:00 y las 06:55. Festivos de Sevilla capital de 2026 y 2027, sin contar los que caen en domingo; cada turno cuenta en el día en que empieza. El descanso de 12 h entre jornadas es el mínimo legal general.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+async function parsePdf(lib,data){
+  const doc=await lib.getDocument({data,isEvalSupported:false}).promise, pages=[]; let month=0,year=0;
+  const MES=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
+  for(let p=1;p<=doc.numPages;p++){
+    const pg=await doc.getPage(p), H=pg.getViewport({scale:1}).height;
+    const it=(await pg.getTextContent()).items.filter(i=>i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],y:H-i.transform[5],w:i.width,h:i.height}));
+    for(const i of it){const m=i.s.toUpperCase().match(new RegExp('('+MES.join('|')+')\\s*(20\\d\\d)'));if(m&&!month){month=MES.indexOf(m[1])+1;year=+m[2];}}
+    const cols=it.filter(i=>/^\d{1,2}\.\d{1,2}$/.test(i.s)).map(i=>({d:+i.s.split('.')[0],c:i.x+i.w/2,y:i.y})).sort((a,b)=>a.c-b.c);
+    if(cols.length<2)continue;
+    const step=(cols[cols.length-1].c-cols[0].c)/(cols.length-1), left=cols[0].c-step/2, hy=cols[0].y;
+    const names=[];
+    for(const i of it.filter(i=>i.x<left-3&&i.y>hy+10).sort((a,b)=>a.y-b.y||a.x-b.x)){
+      const mid=i.y-i.h/2, last=names[names.length-1];
+      if(last&&Math.abs(last.mid-mid)<3)last.name+=' '+i.s; else names.push({mid,name:i.s});
+    }
+    pages.push({names,cols,step,left,hy,it});
+  }
+  if(!pages.length)throw new Error('No encuentro la cabecera de días (1.8, 2.8…).');
+  const diffs=pages.flatMap(p=>p.names.slice(1).map((n,k)=>n.mid-p.names[k].mid)).sort((a,b)=>a-b);
+  const pitch=diffs[diffs.length>>1]||25.7, rows={};
+  for(const p of pages)for(const n of p.names){
+    const name=n.name.replace(/\s*\d\d:\d\d.*$/,'').replace(/\s+/g,' ').trim();
+    const cells={};
+    for(const i of p.it){
+      if(Math.abs(i.y-i.h/2-n.mid)>pitch/2)continue;
+      const t=[...i.s.matchAll(/\b(\d\d):(\d\d)\b/g)]; if(!t.length)continue;
+      const x=t.length&&/^\d\d:\d\d$/.test(i.s)?i.x+i.w/2:i.x+i.w-10;
+      if(x<p.left)continue;
+      const col=p.cols.reduce((a,b)=>Math.abs(b.c-x)<Math.abs(a.c-x)?b:a);
+      t.forEach(m=>(cells[col.d]=cells[col.d]||[]).push({y:i.y,x:i.x,v:+m[1]*60+ +m[2]}));
+    }
+    const days=rows[name]||(rows[name]={});
+    for(const d in cells)days[d]=cells[d].sort((a,b)=>a.y-b.y||a.x-b.x).map(c=>c.v);
+  }
+  if(!month)throw new Error('No encuentro el mes y el año en el PDF.');
+  return {month,year,rows};
+}
+const $=i=>document.getElementById(i), MN=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+let months={},alias={},pct={},db=null,dl=null,base='',open='',ready=false;
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+const canon=n=>{let k=norm(n),s=new Set();while(alias[k]&&!s.has(k)){s.add(k);k=norm(alias[k])}return k};
+const H=m=>Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
+const clock=v=>H(v).padStart(5,'0');
+const FEST={2026:'1-1 6-1 28-2 2-4 3-4 22-4 1-5 4-6 15-8 12-10 2-11 7-12 8-12 25-12',2027:'1-1 6-1 1-3 25-3 26-3 14-4 1-5 27-5 16-8 12-10 1-11 6-12 8-12 25-12'};
+function calc(days,key){const [y,m]=key.split('-').map(Number);const r={t:0,night:0,we:0,n:0,split:0,sun:0,early:0,fn:0,fh:0,warn:[]};
+  for(const d in days){const a=days[d];let day=0;r.n++;if(a.length>2)r.split++;
+    for(let k=0;k+1<a.length;k+=2){const s=a[k];let e=a[k+1];if(e<=s)e+=1440;day+=e-s;
+      for(const [f,to] of [[0,360],[1320,1800],[2760,3240]])r.night+=Math.max(0,Math.min(e,to)-Math.max(s,f));}
+    if(a.length%2)r.warn.push('día '+d+': falta una hora');if(day>600)r.warn.push('día '+d+': más de 10 h');if(a[0]>=120&&a[0]<=415)r.early++;
+    const w=new Date(y,m-1,+d).getDay();if(w==0||w==6)r.we+=day;if(w==0)r.sun++;else if((FEST[y]||'').split(' ').includes(+d+'-'+m)){r.fn++;r.fh+=day}r.t+=day;}
+  return r}
+function people(){const P={};for(const key of Object.keys(months).sort())for(const [name,days] of Object.entries(months[key])){
+  const k=canon(name),p=P[k]||(P[k]={k,name,m:{}});if(norm(name)===k)p.name=name;p.m[key]={...(p.m[key]||{}),...days};}
+  return Object.values(P)}
+function rest(p){const L=[],out={};for(const k in p.m){const [y,m]=k.split('-').map(Number);for(const d in p.m[k]){const a=p.m[k][d],base=Date.UTC(y,m-1,+d)/60000;let end=0;for(let i=0;i+1<a.length;i+=2){let e=a[i+1];if(e<=a[i])e+=1440;end=Math.max(end,e)}if(end)L.push({k,d:+d,s:base+a[0],e:base+end})}}
+  L.sort((a,b)=>a.s-b.s);for(let i=1;i<L.length;i++){const g=L[i].s-L[i-1].e;if(g<720)(out[L[i].k]=out[L[i].k]||[]).push('día '+L[i].d+' ('+H(Math.max(g,0))+' h)')}return out}
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function render(){
+  const keys=Object.keys(months).sort().reverse(),sel=$('mes'),cur=keys.includes(sel.value)?sel.value:keys[0]||'';
+  sel.replaceChildren(...keys.map(k=>new Option(MN[+k.slice(5)-1]+' '+k.slice(0,4),k)));sel.value=cur;
+  $('list').replaceChildren();if(!cur){$('count').textContent='Trabajador';if(ready)$('list').append(el('p','box','Aún no hay datos. Sube el primer cuadrante en PDF.'));return}
+  const year=cur.slice(0,4),all=people(),q=norm($('q').value).split(' ');
+  const list=all.map(p=>{const cs={};for(const k in p.m)if(k.startsWith(year))cs[k]=calc(p.m[k],k);return{...p,cs,short:rest(p)[cur]||[],mh:cs[cur]?.t||0,yh:Object.values(cs).reduce((s,c)=>s+c.t,0)}})
+    .filter(p=>Object.keys(p.cs).length&&q.every(w=>norm(p.name).includes(w)));
+  if($('ord').value=='a')list.splice(0,list.length,...list.filter(p=>p.short.length||p.cs[cur]?.warn.length||(pct[p.k]&&p.yh>1712*60*pct[p.k]/100)));
+  list.sort((a,b)=>$('ord').value=='h'?b.mh-a.mh:a.name.localeCompare(b.name,'es'));
+  $('count').textContent=list.length+' trabajadores';
+  for(const p of list){const b=el('button','row');b.append(el('span','',p.name+(p.short.length||p.cs[cur]?.warn.length?' ⚠️':'')),el('span','',H(p.mh)),el('span','',H(p.yh)));
+    b.setAttribute('aria-expanded',open===p.k);b.onclick=()=>{open=open===p.k?'':p.k;render()};$('list').append(b);
+    if(open===p.k)$('list').append(detail(p,cur,year,all))}
+}
+function detail(p,cur,year,all){const d=el('div','det'),c=p.cs[cur];
+  const q=pct[p.k]||0,max0=q?Math.round(1712*60*q/100):0,yr=Object.values(p.cs).reduce((s,x)=>s+x.t,0);
+  const jl=el('label','','Jornada del contrato: '),js=el('select');js.append(new Option('Parcial (sin indicar)',0),...[100,90,80,75,70,60,50,33].map(v=>new Option(v+' %',v)));js.value=q;
+  js.onchange=async()=>{const n={...pct,[p.k]:+js.value};if(await save('pct',n)){pct=n;render()}};jl.append(js);
+  d.append(jl,el('p','',!q?`Año: ${H(yr)} h (jornada parcial, sin porcentaje)`:yr>max0?`⚠️ Se pasa en ${H(yr-max0)} h del máximo anual (${H(max0)})`:`Año: ${H(yr)} de ${H(max0)} h. Quedan ${H(max0-yr)}`));
+  if(p.short.length)d.append(el('p','','⚠️ Menos de 12 h de descanso antes de: '+p.short.join(', ')));
+  if(c){d.append(el('p','',`${c.n} días · ${H(c.night)} nocturnas · ${H(c.we)} en fin de semana · ${c.split} turnos partidos (${Math.round(c.split/(c.n||1)*100)} % de los días) · ${c.early} madrugues · ${c.sun} domingos · ${c.fn} festivos (${H(c.fh)} h)`));if(c.warn.length)d.append(el('p','mute','Revisar: '+c.warn.join(', ')))}
+  const max=Math.max(...Object.values(p.cs).map(x=>x.t),1);
+  for(const k of Object.keys(p.cs).sort()){const r=el('div','m'),i=el('i');i.style.width=p.cs[k].t/max*100+'%';const w=el('div');w.append(i);r.append(el('span','',MN[+k.slice(5)-1]),w,el('span','',H(p.cs[k].t)));d.append(r)}
+  const days=p.m[cur]||{},det=el('details');det.append(el('summary','','Ver día a día'));
+  for(const n of Object.keys(days).sort((a,b)=>a-b)){const a=days[n],r=el('div','d'),t=[];for(let k=0;k<a.length;k+=2)t.push(clock(a[k])+'–'+(a[k+1]==null?'?':clock(a[k+1])));r.append(el('span','','Día '+n),el('span','',t.join(' y ')));det.append(r)}
+  const s=el('select');s.append(new Option('Es la misma persona que…',''),...all.filter(o=>o.k!==p.k).sort((a,b)=>a.name.localeCompare(b.name,'es')).map(o=>new Option(o.name,o.name)));
+  const u=el('button','','Unir nombres');u.onclick=async()=>{if(!s.value)return;const n={...alias,[p.k]:s.value};if(await save('alias',n)){alias=n;open='';render()}};
+  const bar=el('div','bar');bar.append(s,u);d.append(det,bar);return d}
+async function save(id,obj){try{const json=JSON.stringify(obj);
+  if(db)await db.doc(base+'/'+id).set({json});else localStorage.setItem('hr-'+id,json);return true}
+  catch(e){$('msg').textContent='No se ha podido guardar. Inténtalo otra vez.';return false}}
+$('file').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length||!ready)return;$('prev').replaceChildren();
+  const box=el('div','box'),got={};let n=0;
+  for(const f of fs){$('msg').textContent='Leyendo '+(++n)+' de '+fs.length+'\u2026';
+    try{const o=await parsePdf(pdfjsLib,new Uint8Array(await f.arrayBuffer())),key=o.year+'-'+String(o.month).padStart(2,'0');
+      let total=0,warn=[],empty=0;for(const [nm,d] of Object.entries(o.rows)){const c=calc(d,key);total+=c.t;if(!c.n)empty++;c.warn.forEach(w=>warn.push(nm+', '+w))}
+      const dup=got[key]||months[key];got[key]=o.rows;
+      const p=el('p','',MN[o.month-1]+' '+o.year+': '+Object.keys(o.rows).length+' trabajadores, '+H(total)+' horas'+(dup?' (este mes ya estaba: se sustituye)':''));box.append(p);
+      if(empty)box.append(el('p','mute',empty+' sin ning\u00fan turno.'));
+      if(warn.length)box.append(el('p','mute','Revisar: '+warn.slice(0,6).join('; ')+(warn.length>6?'\u2026':'')));
+    }catch(x){box.append(el('p','mute',f.name+': no he podido leerlo ('+x.message+')'))}}
+  const keys=Object.keys(got);if(!keys.length){$('prev').append(box);$('msg').textContent='No se ha podido leer ning\u00fan PDF.';return}
+  const ok=el('button','go','Guardar '+(keys.length>1?keys.length+' meses':'mes')),no=el('button','','Cancelar'),bar=el('div','bar');
+  ok.onclick=async()=>{ok.disabled=true;let g=0;for(const k of keys){if(!(await save('m-'+k,got[k])))break;months[k]=got[k];g++}
+    if(g==keys.length){$('prev').replaceChildren();render();$('msg').textContent=g+' guardado(s).'}else{render();ok.disabled=false}};
+  no.onclick=()=>$('prev').replaceChildren();bar.append(ok,no);box.append(bar);$('prev').append(box);$('msg').textContent='Revisa antes de guardar.'};
+let armed;$('del').onclick=async()=>{const k=$('mes').value,b=$('del');if(!k)return;
+  if(armed!==k){armed=k;b.textContent='Pulsa otra vez para borrar';setTimeout(()=>{armed='';b.textContent='Borrar mes'},4000);return}
+  try{if(db)await db.doc(base+'/m-'+k).delete();else localStorage.removeItem('hr-m-'+k);delete months[k];render()}catch(e){$('msg').textContent='No se ha podido borrar.'}};
+$('fb').onclick=async()=>{const P=people(),n={...pct},bad=[];let ok=0;
+  for(const line of $('fl').value.split(/\n|;/).map(norm).filter(Boolean)){const w=line.split(' '),m=P.filter(p=>{const t=norm(p.name);return t===line||w.every(x=>t.split(' ').includes(x))});
+    if(m.length==1){n[m[0].k]=100;ok++}else bad.push(line+(m.length?' (hay '+m.length+' parecidos)':' (no encontrado)'))}
+  if(ok&&!(await save('pct',n)))return;if(ok){pct=n;render()}
+  $('fm').textContent=ok+' marcados.'+(bad.length?' Revisa: '+bad.join('; '):'')};
+$('q').oninput=$('ord').onchange=$('mes').onchange=render;
+async function dlFile(name,text,type){if(dl){await dl.save({filename:name,data:text});return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$('bk').onclick=async()=>{try{await dlFile('copia-horas.json',JSON.stringify({v:1,months,alias,pct}),'application/json');$('msg').textContent='Copia descargada. Gu\u00e1rdala en un sitio seguro.'}catch(e){$('msg').textContent='No se ha descargado la copia.'}};
+$('rs').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const o=JSON.parse(await f.text());if(!o||typeof o.months!=='object')throw 0;
+  let n=0;for(const k of Object.keys(o.months)){if(!/^\d{4}-\d\d$/.test(k)||!(await save('m-'+k,o.months[k])))continue;months[k]=o.months[k];n++}
+  if(o.alias&&await save('alias',{...alias,...o.alias}))alias={...alias,...o.alias};if(o.pct&&await save('pct',{...pct,...o.pct}))pct={...pct,...o.pct};
+  render();$('msg').textContent='Copia restaurada: '+n+' meses.'}catch(x){$('msg').textContent='Ese archivo no es una copia v\u00e1lida.'}};
+$('csv').onclick=async()=>{const k=$('mes').value;if(!k)return;const y=k.slice(0,4),h=m=>(m/60).toFixed(2).replace('.',',');
+  const rows=[['Trabajador','Horas mes','Nocturnas mes','Fin de semana mes','Festivos mes','Horas festivas mes','Horas año',...MN]];
+  for(const p of people()){const cs=MN.map((_,i)=>{const mk=y+'-'+String(i+1).padStart(2,'0');return p.m[mk]?calc(p.m[mk],mk):null}),c=cs[+k.slice(5)-1];
+    if(cs.some(Boolean))rows.push([p.name,h(c?.t||0),h(c?.night||0),h(c?.we||0),c?.fn||0,h(c?.fh||0),h(cs.reduce((s,x)=>s+(x?.t||0),0)),...cs.map(x=>x?h(x.t):'')])}
+  const text='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"').join(';')).join('\r\n');
+  try{await dlFile('horas-'+k+'.csv',text,'text/csv')}catch(e){$('msg').textContent='No se ha descargado el archivo.'}};
+(async()=>{try{const use=n=>window.claude?claude.use(n):null;dl=await use('downloads');const d=await use('db'),u=await use('user'),id=u&&await u.id();
+  if(d&&id){db=d;base='data/users/'+id;(await db.collection(base).get()).docs.forEach(x=>load(x.id,x.data().json))}
+  else for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('hr-'))load(k.slice(3),localStorage.getItem(k))}
+  ready=true;$('msg').textContent=db?'':'Los datos se guardan solo en este navegador. Haz copia de seguridad de vez en cuando.';render()}
+  catch(e){$('msg').textContent='No se han podido cargar tus datos. Recarga la página.'}})();
+function load(id,json){if(id==='alias')alias=JSON.parse(json);else if(id==='pct')pct=JSON.parse(json);else if(id.startsWith('m-'))months[id.slice(2)]=JSON.parse(json)}
+</script></body></html>
