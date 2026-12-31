@@ -17,15 +17,24 @@ label.b,.go{background:var(--hi);color:#14233b;border-color:var(--hi);font-weigh
 .det{background:var(--card);padding:12px;border-bottom:3px solid var(--blue)}
 .m{display:grid;grid-template-columns:40px 1fr 64px;gap:8px;align-items:center}.m i{height:10px;background:var(--blue);display:block}
 .d{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:3px 0;font-size:.9rem}.mute{color:var(--mute)}
+[aria-pressed=true]{background:var(--hi);color:#14233b;border-color:var(--hi);font-weight:700}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin:8px 0}.ch{text-align:center;color:var(--mute);font-size:.8rem}
+.cc{min-height:62px;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:2px;font-size:10px;line-height:1.25;text-align:center;font-variant-numeric:tabular-nums}
+.cc.e{background:none;border:0}.cc.w{background:rgba(29,78,137,.14)}.dn{display:block;text-align:left;color:var(--mute)}.cc.r .dn{color:#b3261e;font-weight:700}.pr{margin-top:2px}.pr span{display:block}
+.me{font-weight:700}
 </style></head><body><main>
 <h1>Horas de rampa</h1>
 <label class="b">Subir cuadrantes PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
 <p id="msg" class="mute" role="status">Cargando…</p><div id="prev"></div>
-<div class="bar"><input id="q" type="search" placeholder="Buscar nombre o apellido" aria-label="Buscar"><select id="mes" aria-label="Mes"></select><select id="ord" aria-label="Orden"><option value="n">Por nombre</option><option value="h">Más horas</option><option value="a">Solo con avisos</option></select><button id="csv">Exportar Excel (CSV)</button><button id="del">Borrar mes</button></div>
+<div class="bar" id="tabs"><button id="t1" aria-pressed="true">Personas</button><button id="t2" aria-pressed="false">Calendario</button><button id="t3" aria-pressed="false">Compañeros</button></div>
+<section id="v1"><div class="bar"><input id="q" type="search" placeholder="Buscar nombre o apellido" aria-label="Buscar"><select id="mes" aria-label="Mes"></select><select id="ord" aria-label="Orden"><option value="n">Por nombre</option><option value="h">Más horas</option><option value="a">Solo con avisos</option></select><button id="csv">Exportar Excel (CSV)</button><button id="del">Borrar mes</button></div>
 <div class="row head"><span id="count">Trabajador</span><span>Mes</span><span>Año</span></div><div id="list"></div>
-<details class="box"><summary>Marcar jornadas completas</summary><p class="mute">Pega los nombres, uno por línea (vale "Apellido, Nombre" o solo apellidos). El resto queda como jornada parcial.</p><textarea id="fl" rows="6" style="width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px"></textarea><div class="bar"><button id="fb" class="go">Marcar</button></div><p id="fm" class="mute" role="status"></p></details>
+<details class="box"><summary>Marcar jornadas completas</summary><p class="mute">Pega los nombres, uno por línea (vale "Apellido, Nombre" o solo apellidos). El resto queda como jornada parcial.</p><textarea id="fl" rows="6" style="width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px"></textarea><div class="bar"><button id="fb" class="go">Marcar</button></div><p id="fm" class="mute" role="status"></p></details></section>
+<section id="v2" hidden><div class="bar"><input id="cp" list="dl" placeholder="Nombre de la persona" aria-label="Persona"><select id="cmn" aria-label="Mes"></select></div><div id="cal"></div></section>
+<section id="v3" hidden><div class="bar"><button id="dprev" aria-label="Día anterior">◀</button><input id="dd" type="date" aria-label="Día"><button id="dnext" aria-label="Día siguiente">▶</button><input id="dp" list="dl" placeholder="Tu nombre (opcional)" aria-label="Tu nombre"></div><div id="day"></div></section>
+<datalist id="dl"></datalist>
 <div class="bar"><button id="bk">Copia de seguridad</button><label class="b">Restaurar copia<input id="rs" type="file" accept="application/json" hidden></label></div>
-<p class="mute">Son horas programadas en el cuadrante (orientativo), sin descontar descansos. Según el convenio de Azul Handling: 1.712 h anuales a jornada completa, nocturnas de 22:00 a 06:00 y madrugue si se entra entre las 02:00 y las 06:55. Festivos de Sevilla capital de 2026 y 2027, sin contar los que caen en domingo; cada turno cuenta en el día en que empieza. El descanso de 12 h entre jornadas es el mínimo legal general.</p>
+<p class="mute">Son horas programadas en el cuadrante (orientativo), sin descontar descansos. Con el año completo se restan 168 h de vacaciones (proporcional a la jornada) al comparar con el máximo anual. Según el convenio de Azul Handling: 1.712 h anuales a jornada completa, nocturnas de 22:00 a 06:00 y madrugue si se entra entre las 02:00 y las 06:55. Festivos de Sevilla capital de 2026 y 2027, sin contar los que caen en domingo; cada turno cuenta en el día en que empieza. El descanso de 12 h entre jornadas es el mínimo legal general.</p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
@@ -94,7 +103,7 @@ function render(){
   const year=cur.slice(0,4),all=people(),q=norm($('q').value).split(' ');
   const list=all.map(p=>{const cs={};for(const k in p.m)if(k.startsWith(year))cs[k]=calc(p.m[k],k);return{...p,cs,short:rest(p)[cur]||[],mh:cs[cur]?.t||0,yh:Object.values(cs).reduce((s,c)=>s+c.t,0)}})
     .filter(p=>Object.keys(p.cs).length&&q.every(w=>norm(p.name).includes(w)));
-  if($('ord').value=='a')list.splice(0,list.length,...list.filter(p=>p.short.length||p.cs[cur]?.warn.length||(pct[p.k]&&p.yh>1712*60*pct[p.k]/100)));
+  if($('ord').value=='a')list.splice(0,list.length,...list.filter(p=>p.short.length||p.cs[cur]?.warn.length||(pct[p.k]&&p.yh-(Object.keys(p.cs).length==12?Math.round(168*60*pct[p.k]/100):0)>1712*60*pct[p.k]/100)));
   list.sort((a,b)=>$('ord').value=='h'?b.mh-a.mh:a.name.localeCompare(b.name,'es'));
   $('count').textContent=list.length+' trabajadores';
   for(const p of list){const b=el('button','row');b.append(el('span','',p.name+(p.short.length||p.cs[cur]?.warn.length?' ⚠️':'')),el('span','',H(p.mh)),el('span','',H(p.yh)));
@@ -102,10 +111,10 @@ function render(){
     if(open===p.k)$('list').append(detail(p,cur,year,all))}
 }
 function detail(p,cur,year,all){const d=el('div','det'),c=p.cs[cur];
-  const q=pct[p.k]||0,max0=q?Math.round(1712*60*q/100):0,yr=Object.values(p.cs).reduce((s,x)=>s+x.t,0);
+  const q=pct[p.k]||0,max0=q?Math.round(1712*60*q/100):0,vac=q&&Object.keys(p.cs).length==12?Math.round(168*60*q/100):0,yr=Math.max(0,Object.values(p.cs).reduce((s,x)=>s+x.t,0)-vac),vn=vac?`, ya descontadas ${H(vac)} de vacaciones`:'';
   const jl=el('label','','Jornada del contrato: '),js=el('select');js.append(new Option('Parcial (sin indicar)',0),...[100,90,80,75,70,60,50,33].map(v=>new Option(v+' %',v)));js.value=q;
   js.onchange=async()=>{const n={...pct,[p.k]:+js.value};if(await save('pct',n)){pct=n;render()}};jl.append(js);
-  d.append(jl,el('p','',!q?`Año: ${H(yr)} h (jornada parcial, sin porcentaje)`:yr>max0?`⚠️ Se pasa en ${H(yr-max0)} h del máximo anual (${H(max0)})`:`Año: ${H(yr)} de ${H(max0)} h. Quedan ${H(max0-yr)}`));
+  d.append(jl,el('p','',!q?`Año: ${H(yr)} h (jornada parcial, sin porcentaje)`:yr>max0?`⚠️ Se pasa en ${H(yr-max0)} h del máximo anual (${H(max0)}${vn})`:`Año: ${H(yr)} de ${H(max0)} h${vn}. Quedan ${H(max0-yr)}`));
   if(p.short.length)d.append(el('p','','⚠️ Menos de 12 h de descanso antes de: '+p.short.join(', ')));
   if(c){d.append(el('p','',`${c.n} días · ${H(c.night)} nocturnas · ${H(c.we)} en fin de semana · ${c.split} turnos partidos (${Math.round(c.split/(c.n||1)*100)} % de los días) · ${c.early} madrugues · ${c.sun} domingos · ${c.fn} festivos (${H(c.fh)} h)`));if(c.warn.length)d.append(el('p','mute','Revisar: '+c.warn.join(', ')))}
   const max=Math.max(...Object.values(p.cs).map(x=>x.t),1);
@@ -141,6 +150,36 @@ $('fb').onclick=async()=>{const P=people(),n={...pct},bad=[];let ok=0;
     if(m.length==1){n[m[0].k]=100;ok++}else bad.push(line+(m.length?' (hay '+m.length+' parecidos)':' (no encontrado)'))}
   if(ok&&!(await save('pct',n)))return;if(ok){pct=n;render()}
   $('fm').textContent=ok+' marcados.'+(bad.length?' Revisa: '+bad.join('; '):'')};
+const mk=k=>MN[+k.slice(5)-1]+' '+k.slice(0,4);
+const sig=a=>{const t=[];for(let k=0;k<a.length;k+=2)t.push(clock(a[k])+'–'+(a[k+1]==null?'?':clock(a[k+1])));return t.join(' · ')};
+function findP(v){const q=norm(v||'');if(!q)return null;const P=people(),e=P.find(p=>norm(p.name)===q);if(e)return e;const w=q.split(' '),m=P.filter(p=>w.every(x=>norm(p.name).split(' ').includes(x)));return m.length==1?m[0]:null}
+function tab(n){for(let i=1;i<=3;i++){$('v'+i).hidden=i!=n;$('t'+i).setAttribute('aria-pressed',i==n)}
+  if(n>1){$('dl').replaceChildren(...people().map(p=>p.name).sort((a,b)=>a.localeCompare(b,'es')).map(x=>{const o=document.createElement('option');o.value=x;return o}))}
+  if(n==3&&!$('dd').value){const iso=new Date().toISOString().slice(0,10),ks=Object.keys(months).sort();$('dd').value=months[iso.slice(0,7)]?iso:(ks.length?ks[ks.length-1]+'-01':'')}
+  if(n==2)drawCal();if(n==3)drawDay()}
+function drawCal(){const box=$('cal');box.replaceChildren();const ks=Object.keys(months).sort(),sel=$('cmn');
+  if(sel.dataset.n!=ks.length){sel.replaceChildren(...ks.map(k=>new Option(mk(k),k)));sel.value=ks[ks.length-1]||'';sel.dataset.n=ks.length}
+  const p=findP($('cp').value);if(!p){box.append(el('p','mute',ks.length?'Escribe un nombre y elígelo de la lista.':'Sube primero algún cuadrante.'));return}
+  const k=sel.value,days=p.m[k];if(!days){box.append(el('p','mute',p.name+' no aparece en '+(k?mk(k):'este mes')+'.'));return}
+  const [y,m]=k.split('-').map(Number),first=(new Date(y,m-1,1).getDay()+6)%7,nd=new Date(y,m,0).getDate(),c=calc(days,k);
+  box.append(el('p','',p.name+': '+H(c.t)+' h · '+c.n+' días · '+c.fn+' festivos · '+c.sun+' domingos'));
+  const g=el('div','cal');['L','M','X','J','V','S','D'].forEach(x=>g.append(el('b','ch',x)));for(let i=0;i<first;i++)g.append(el('i','cc e'));
+  for(let d=1;d<=nd;d++){const a=days[d]||[],w=new Date(y,m-1,d).getDay(),f=(FEST[y]||'').split(' ').includes(d+'-'+m),c1=el('div','cc'+(a.length?' w':'')+(w==0||f?' r':''));
+    c1.append(el('span','dn',d));for(let i=0;i<a.length;i+=2){const pr=el('div','pr');pr.append(el('span','',clock(a[i])),el('span','',a[i+1]==null?'?':clock(a[i+1])));c1.append(pr)}g.append(c1)}
+  box.append(g)}
+function drawDay(){const box=$('day');box.replaceChildren();const v=$('dd').value;if(!v){box.append(el('p','mute','Elige un día.'));return}
+  const [y,m,d]=v.split('-').map(Number),k=y+'-'+String(m).padStart(2,'0');if(!months[k]){box.append(el('p','mute','No hay cuadrante guardado de '+mk(k)+'.'));return}
+  const all=people().filter(p=>p.m[k]&&p.m[k][d]&&p.m[k][d].length),G={};all.forEach(p=>{const s=sig(p.m[k][d]);(G[s]=G[s]||[]).push(p)});
+  const me=findP($('dp').value),mine=me&&all.find(p=>p.k===me.k)?sig(me.m[k][d]):null;
+  box.append(el('p','mute',all.length+' trabajan · '+Object.keys(G).length+' horarios distintos'));
+  if(me&&!mine)box.append(el('p','',me.name+' no trabaja este día.'));
+  const ks=Object.keys(G).sort((a,b)=>(a===mine?-1:b===mine?1:G[a][0].m[k][d][0]-G[b][0].m[k][d][0]||a.localeCompare(b)));
+  for(const s of ks){const b=el('details','box');if(s===mine)b.open=true;b.append(el('summary','',s+' ('+G[s].length+')'+(s===mine?' · tu grupo':'')));
+    G[s].sort((a,b)=>a.name.localeCompare(b.name,'es')).forEach(p=>b.append(el('div',me&&p.k===me.k?'d me':'d',p.name)));box.append(b)}}
+$('t1').onclick=()=>tab(1);$('t2').onclick=()=>tab(2);$('t3').onclick=()=>tab(3);
+$('cp').oninput=$('cmn').onchange=drawCal;$('dd').onchange=$('dp').oninput=drawDay;
+const stepDay=n=>{if(!$('dd').value)return;const t=new Date($('dd').value+'T12:00:00');t.setDate(t.getDate()+n);$('dd').value=t.toISOString().slice(0,10);drawDay()};
+$('dprev').onclick=()=>stepDay(-1);$('dnext').onclick=()=>stepDay(1);
 $('q').oninput=$('ord').onchange=$('mes').onchange=render;
 async function dlFile(name,text,type){if(dl){await dl.save({filename:name,data:text});return}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
